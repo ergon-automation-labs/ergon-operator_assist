@@ -1,13 +1,179 @@
 defmodule BotArmyOperatorAssist.NATS.Consumer do
   @moduledoc """
-  NATS message consumer for operator_assist.
+  NATS consumer for operator decision support and system state queries.
+  Exposes bridge subjects for unified operator perspective.
+  """
 
-  Subscribes to NATS subjects and routes messages to handlers.
-  Uses standardized Reply format for request/reply patterns.
+  use GenServer
+  require Logger
 
-  All request/reply handlers should return responses using Reply helpers:
-  - BotArmyRuntime.NATS.Reply.ok(data) for success
-  - BotArmyRuntime.NATS.Reply.error(message, code) for errors
+  alias BotArmyOperatorAssist.Handlers.{SystemStateHandler, DeploymentReadinessHandler}
+
+  @reconnect_delay_ms 5_000
+  @version Mix.Project.config()[:version]
+  @registry_heartbeat_ms 20_000
+  @health_subject "system.health.operator_assist"
+  @health_interval_ms 30_000
+
+  @query_subject "bridge.operator.query"
+  @readiness_subject "bridge.operator.readiness"
+
+  @subjects [
+    %{
+      subject: @query_subject,
+      type: :request_reply,
+      description: "Query system state, deployments, outcomes, and signals"
+    },
+    %{
+      subject: @readiness_subject,
+      type: :request_reply,
+      description: "Check if a bot version is safe to deploy (baseline metrics, recent changes)"
+    },
+    %{
+      subject: @health_subject,
+      type: :publish,
+      description: "Operator assist health pulse"
+    }
+  ]
+
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @impl true
+  def init(_opts) do
+    {:ok, %{subscriptions: []}, {:continue, :connect}}
+  end
+
+  @impl true
+  def handle_continue(:connect, state) do
+    case GenServer.call(BotArmyLibraryRuntime.NATS.Connection, :get_connection, 5_000) do
+      {:ok, conn} ->
+        BotArmyLibraryRuntime.NATS.Connection.subscribe_to_status()
+
+        subjects_to_sub = [@query_subject, @readiness_subject]
+
+        case subscribe_all(conn, self(), subjects_to_sub, []) do
+          {:ok, subs} ->
+            deployment_status =
+              Application.get_env(:bot_army_operator_assist, :deployment_status, "deployed")
+
+            BotArmyLibraryRuntime.Registry.register(
+              "operator_assist",
+              @subjects,
+              @version,
+              deployment_status
+            )
+
+            Process.send_after(self(), :registry_heartbeat, @registry_heartbeat_ms)
+            Logger.info("[OperatorAssist] Subscribed to operator query subjects")
+            Process.send_after(self(), :publish_health, 1_000)
+            {:noreply, %{state | subscriptions: subs}}
+
+          {:error, reason} ->
+            Logger.error("[OperatorAssist] Subscribe failed: #{inspect(reason)}")
+            Process.send_after(self(), :reconnect, @reconnect_delay_ms)
+            {:noreply, state}
+        end
+
+      {:error, _} ->
+        Process.send_after(self(), :reconnect, @reconnect_delay_ms)
+        {:noreply, state}
+    end
+  end
+
+  defp subscribe_all(_conn, _pid, [], subs), do: {:ok, Enum.reverse(subs)}
+
+  defp subscribe_all(conn, pid, [subject | rest], subs) do
+    case Gnat.sub(conn, pid, subject) do
+      {:ok, sub} ->
+        subscribe_all(conn, pid, rest, [sub | subs])
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @impl true
+  def handle_info(:reconnect, state) do
+    {:noreply, state, {:continue, :connect}}
+  end
+
+  @impl true
+  def handle_info(:publish_health, state) do
+    _ = build_health_payload() |> publish_json(@health_subject)
+    Process.send_after(self(), :publish_health, @health_interval_ms)
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:msg, msg}, state) do
+    BotArmyLibraryRuntime.Tracing.with_consumer_span(msg.topic, Map.get(msg, :headers, []), fn ->
+      try do
+        query = Jason.decode!(msg.body)
+        Logger.debug("[OperatorAssist] #{msg.topic}: #{inspect(query)}")
+
+        response =
+          case msg.topic do
+            @query_subject -> SystemStateHandler.handle(query)
+            @readiness_subject -> DeploymentReadinessHandler.handle(query)
+            _ -> %{"error" => "unknown_subject"}
+          end
+
+        Logger.debug("[OperatorAssist] Response: #{inspect(response)}")
+
+        case msg.reply_to do
+          nil ->
+            Logger.warning("[OperatorAssist] No reply_to for #{msg.topic}")
+
+          reply_to ->
+            _ = publish_json(response, reply_to)
+        end
+      rescue
+        e ->
+          Logger.warning("[OperatorAssist] Query failed: #{inspect(e)}")
+
+          case msg.reply_to do
+            nil ->
+              :ok
+
+            reply_to ->
+              publish_json(%{"error" => "query_failed", "reason" => inspect(e)}, reply_to)
+          end
+      end
+    end)
+
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info(:registry_heartbeat, state) do
+    if state.subscriptions != [] do
+      BotArmyLibraryRuntime.Registry.register("operator_assist", @subjects, @version)
+      Process.send_after(self(), :registry_heartbeat, @registry_heartbeat_ms)
+    end
+
+    {:noreply, state}
+  end
+
+  defp build_health_payload do
+    %{
+      service: "operator_assist",
+      status: "ok",
+      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
+  end
+
+  defp publish_json(payload, subject) do
+    with {:ok, conn} <-
+           GenServer.call(BotArmyLibraryRuntime.NATS.Connection, :get_connection, 5_000) do
+      Gnat.pub(conn, subject, Jason.encode!(payload))
+    end
+  end
+end
+
+defmodule BotArmyOperatorAssist.NATS.ConsumerTemplate do
+  @moduledoc """
+  Template for handling NATS consumer subscription patterns.
+  Extends consumer_spec from template – add subjects here.
   """
 
   use GenServer
@@ -42,9 +208,9 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
 
   @impl true
   def handle_continue(:connect, state) do
-    case GenServer.call(BotArmyRuntime.NATS.Connection, :get_connection, 5000) do
+    case GenServer.call(BotArmyLibraryRuntime.NATS.Connection, :get_connection, 5000) do
       {:ok, conn} ->
-        BotArmyRuntime.NATS.Connection.subscribe_to_status()
+        BotArmyLibraryRuntime.NATS.Connection.subscribe_to_status()
         Logger.info("Connected to NATS, subscribing to topics")
 
         subscriptions =
