@@ -11,7 +11,8 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
     SystemStateHandler,
     DeploymentReadinessHandler,
     ProactiveHandler,
-    OutcomeHandler
+    OutcomeHandler,
+    UnifiedPerspectiveHandler
   }
 
   @reconnect_delay_ms 5_000
@@ -27,6 +28,7 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
   @outcome_measure_subject "bridge.operator.outcome.measure"
   @outcome_analyze_subject "bridge.operator.outcome.analyze"
   @outcome_feedback_subject "bridge.operator.outcome.feedback"
+  @unified_perspective_subject "bridge.operator.unified_perspective"
 
   @subjects [
     %{
@@ -66,6 +68,12 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
       description: "Query learning from past deployment outcomes (Phase 3)"
     },
     %{
+      subject: @unified_perspective_subject,
+      type: :request_reply,
+      description:
+        "Unified operator perspective: root cause + timeline + impact + action (Phase 4)"
+    },
+    %{
       subject: @health_subject,
       type: :publish,
       description: "Operator assist health pulse"
@@ -92,7 +100,8 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
           @outcome_define_subject,
           @outcome_measure_subject,
           @outcome_analyze_subject,
-          @outcome_feedback_subject
+          @outcome_feedback_subject,
+          @unified_perspective_subject
         ]
 
         case subscribe_all(conn, self(), subjects_to_sub, []) do
@@ -164,6 +173,7 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
             @outcome_measure_subject -> OutcomeHandler.handle_measure(query)
             @outcome_analyze_subject -> OutcomeHandler.handle_analyze(query)
             @outcome_feedback_subject -> OutcomeHandler.handle_feedback(query)
+            @unified_perspective_subject -> UnifiedPerspectiveHandler.handle(query)
             _ -> %{"error" => "unknown_subject"}
           end
 
