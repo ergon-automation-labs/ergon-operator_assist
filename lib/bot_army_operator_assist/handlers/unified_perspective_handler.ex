@@ -26,14 +26,14 @@ defmodule BotArmyOperatorAssist.Handlers.UnifiedPerspectiveHandler do
     try do
       symptom = Map.get(query, "symptom")
 
-      if !symptom do
+      if symptom do
+        analyze_unified(query, symptom)
+      else
         %{
           "error" => "symptom required",
           "example" => "bridge.chat_slow",
           "affected_bot" => "claude_bridge"
         }
-      else
-        analyze_unified(query, symptom)
       end
     rescue
       e ->

@@ -33,10 +33,10 @@ defmodule BotArmyOperatorAssist.Causality.ImpactAnalyzer do
     start_time = Map.get(query, "start_time", DateTime.utc_now())
     end_time = Map.get(query, "end_time", DateTime.utc_now())
 
-    if !incident_type do
-      {:error, "incident_type required"}
-    else
+    if incident_type do
       analyze_impact(incident_type, start_time, end_time)
+    else
+      {:error, "incident_type required"}
     end
   end
 

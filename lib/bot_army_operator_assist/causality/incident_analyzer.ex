@@ -35,10 +35,10 @@ defmodule BotArmyOperatorAssist.Causality.IncidentAnalyzer do
     time_range = Map.get(query, "time_range_hours", 24)
     affected_bot = Map.get(query, "affected_bot")
 
-    if !symptom do
-      {:error, "symptom required"}
-    else
+    if symptom do
       analyze_incident(symptom, symptom_time, time_range, affected_bot)
+    else
+      {:error, "symptom required"}
     end
   end
 

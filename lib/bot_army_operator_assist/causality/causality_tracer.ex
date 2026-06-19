@@ -37,10 +37,10 @@ defmodule BotArmyOperatorAssist.Causality.CausalityTracer do
     symptom = Map.get(query, "symptom")
     time_range = Map.get(query, "time_range_hours", 24)
 
-    if !symptom do
-      {:error, "symptom required"}
-    else
+    if symptom do
       trace_timeline(symptom, time_range)
+    else
+      {:error, "symptom required"}
     end
   end
 
