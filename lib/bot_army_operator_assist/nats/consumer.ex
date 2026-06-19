@@ -10,7 +10,8 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
   alias BotArmyOperatorAssist.Handlers.{
     SystemStateHandler,
     DeploymentReadinessHandler,
-    ProactiveHandler
+    ProactiveHandler,
+    OutcomeHandler
   }
 
   @reconnect_delay_ms 5_000
@@ -22,6 +23,10 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
   @query_subject "bridge.operator.query"
   @readiness_subject "bridge.operator.readiness"
   @decision_subject "bridge.operator.decision"
+  @outcome_define_subject "bridge.operator.outcome.define"
+  @outcome_measure_subject "bridge.operator.outcome.measure"
+  @outcome_analyze_subject "bridge.operator.outcome.analyze"
+  @outcome_feedback_subject "bridge.operator.outcome.feedback"
 
   @subjects [
     %{
@@ -39,6 +44,26 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
       type: :request_reply,
       description:
         "Proactive decision support: analyze intent, fetch relevant context, surface recommendations"
+    },
+    %{
+      subject: @outcome_define_subject,
+      type: :request_reply,
+      description: "Define success metrics for a deployment (Phase 3)"
+    },
+    %{
+      subject: @outcome_measure_subject,
+      type: :request_reply,
+      description: "Measure actual outcomes post-deployment (Phase 3)"
+    },
+    %{
+      subject: @outcome_analyze_subject,
+      type: :request_reply,
+      description: "Analyze actual vs expected outcomes and recommend action (Phase 3)"
+    },
+    %{
+      subject: @outcome_feedback_subject,
+      type: :request_reply,
+      description: "Query learning from past deployment outcomes (Phase 3)"
     },
     %{
       subject: @health_subject,
@@ -60,7 +85,15 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
       {:ok, conn} ->
         BotArmyLibraryRuntime.NATS.Connection.subscribe_to_status()
 
-        subjects_to_sub = [@query_subject, @readiness_subject, @decision_subject]
+        subjects_to_sub = [
+          @query_subject,
+          @readiness_subject,
+          @decision_subject,
+          @outcome_define_subject,
+          @outcome_measure_subject,
+          @outcome_analyze_subject,
+          @outcome_feedback_subject
+        ]
 
         case subscribe_all(conn, self(), subjects_to_sub, []) do
           {:ok, subs} ->
@@ -127,6 +160,10 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
             @query_subject -> SystemStateHandler.handle(query)
             @readiness_subject -> DeploymentReadinessHandler.handle(query)
             @decision_subject -> ProactiveHandler.handle(query)
+            @outcome_define_subject -> OutcomeHandler.handle_define(query)
+            @outcome_measure_subject -> OutcomeHandler.handle_measure(query)
+            @outcome_analyze_subject -> OutcomeHandler.handle_analyze(query)
+            @outcome_feedback_subject -> OutcomeHandler.handle_feedback(query)
             _ -> %{"error" => "unknown_subject"}
           end
 
