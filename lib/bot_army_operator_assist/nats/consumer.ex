@@ -7,7 +7,11 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
   use GenServer
   require Logger
 
-  alias BotArmyOperatorAssist.Handlers.{SystemStateHandler, DeploymentReadinessHandler}
+  alias BotArmyOperatorAssist.Handlers.{
+    SystemStateHandler,
+    DeploymentReadinessHandler,
+    ProactiveHandler
+  }
 
   @reconnect_delay_ms 5_000
   @version Mix.Project.config()[:version]
@@ -17,6 +21,7 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
 
   @query_subject "bridge.operator.query"
   @readiness_subject "bridge.operator.readiness"
+  @decision_subject "bridge.operator.decision"
 
   @subjects [
     %{
@@ -28,6 +33,12 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
       subject: @readiness_subject,
       type: :request_reply,
       description: "Check if a bot version is safe to deploy (baseline metrics, recent changes)"
+    },
+    %{
+      subject: @decision_subject,
+      type: :request_reply,
+      description:
+        "Proactive decision support: analyze intent, fetch relevant context, surface recommendations"
     },
     %{
       subject: @health_subject,
@@ -49,7 +60,7 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
       {:ok, conn} ->
         BotArmyLibraryRuntime.NATS.Connection.subscribe_to_status()
 
-        subjects_to_sub = [@query_subject, @readiness_subject]
+        subjects_to_sub = [@query_subject, @readiness_subject, @decision_subject]
 
         case subscribe_all(conn, self(), subjects_to_sub, []) do
           {:ok, subs} ->
@@ -115,6 +126,7 @@ defmodule BotArmyOperatorAssist.NATS.Consumer do
           case msg.topic do
             @query_subject -> SystemStateHandler.handle(query)
             @readiness_subject -> DeploymentReadinessHandler.handle(query)
+            @decision_subject -> ProactiveHandler.handle(query)
             _ -> %{"error" => "unknown_subject"}
           end
 
