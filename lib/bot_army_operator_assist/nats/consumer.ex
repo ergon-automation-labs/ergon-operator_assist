@@ -290,7 +290,7 @@ defmodule BotArmyOperatorAssist.NATS.ConsumerTemplate do
           |> Enum.filter(&(not is_nil(&1)))
 
         # Register subjects for runtime discovery
-        BotArmyRuntime.Registry.register("operator_assist", @subjects, @version)
+        BotArmyLibraryRuntime.Registry.register("operator_assist", @subjects, @version)
 
         {:noreply, %{state | subscriptions: subscriptions, conn: conn}}
 
@@ -308,7 +308,7 @@ defmodule BotArmyOperatorAssist.NATS.ConsumerTemplate do
 
   @impl true
   def handle_info({:msg, msg}, state) do
-    BotArmyRuntime.Tracing.with_consumer_span(msg.topic, Map.get(msg, :headers), fn ->
+    BotArmyLibraryRuntime.Tracing.with_consumer_span(msg.topic, Map.get(msg, :headers), fn ->
       Logger.debug("Received NATS message on subject: #{msg.topic}")
 
       # Handle request/reply patterns
@@ -322,7 +322,7 @@ defmodule BotArmyOperatorAssist.NATS.ConsumerTemplate do
         end
       else
         # Handle pub/sub messages
-        case BotArmyCore.NATS.Decoder.decode(msg.body) do
+        case BotArmyLibraryCore.NATS.Decoder.decode(msg.body) do
           {:ok, decoded_message} ->
             route_message(decoded_message, msg.topic)
 
@@ -364,10 +364,10 @@ defmodule BotArmyOperatorAssist.NATS.ConsumerTemplate do
   #   response =
   #     case get_tasks() do
   #       {:ok, tasks} ->
-  #         BotArmyRuntime.NATS.Reply.ok(%{"tasks" => tasks})
+  #         BotArmyLibraryRuntime.NATS.Reply.ok(%{"tasks" => tasks})
   #
   #       {:error, reason} ->
-  #         BotArmyRuntime.NATS.Reply.error(inspect(reason), :list_failed)
+  #         BotArmyLibraryRuntime.NATS.Reply.error(inspect(reason), :list_failed)
   #     end
   #
   #   if state.conn do
