@@ -2,7 +2,7 @@ defmodule BotArmyOperatorAssist.Outcomes.AnalyzerTest do
   use ExUnit.Case
   @moduletag :outcomes
 
-  alias BotArmyOperatorAssist.Outcomes.{Definition, Analyzer}
+  alias BotArmyOperatorAssist.Outcomes.{Definition, Analyzer, Measurer}
 
   test "analyze success case: hit target with improvement" do
     definition =
@@ -45,18 +45,18 @@ defmodule BotArmyOperatorAssist.Outcomes.AnalyzerTest do
   end
 
   test "improvement_pct calculation" do
-    improvement = Analyzer.Measurer.improvement_pct(250.0, 220.0, :down)
+    improvement = Measurer.improvement_pct(250.0, 220.0, :down)
     assert improvement == 12.0
 
-    improvement = Analyzer.Measurer.improvement_pct(140.0, 150.0, :up)
+    improvement = Measurer.improvement_pct(140.0, 150.0, :up)
     assert improvement == 7.1
   end
 
   test "confidence_score increases with improvement" do
     # Improvement in right direction
-    conf1 = Analyzer.Measurer.confidence_score(250.0, 220.0, :down)
+    conf1 = Measurer.confidence_score(250.0, 220.0, :down)
     # Bigger improvement
-    conf2 = Analyzer.Measurer.confidence_score(250.0, 180.0, :down)
+    conf2 = Measurer.confidence_score(250.0, 180.0, :down)
 
     assert conf1 > 0.5
     assert conf2 > conf1
@@ -67,7 +67,7 @@ defmodule BotArmyOperatorAssist.Outcomes.AnalyzerTest do
       Definition.new(%{
         bot: "gtd",
         version: "0.7.160",
-        metric: :latency,
+        metric: :task_latency_p95,
         baseline: 250.0,
         target: 200.0,
         direction: :down
@@ -84,7 +84,7 @@ defmodule BotArmyOperatorAssist.Outcomes.AnalyzerTest do
       Definition.new(%{
         bot: "gtd",
         version: "0.7.160",
-        metric: :latency,
+        metric: :task_latency_p95,
         baseline: 250.0,
         target: 200.0
       })
